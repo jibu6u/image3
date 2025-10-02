@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebXR Dichoptic – Objects & Per‑Eye Image (Single Folder)</title>
+  <style>
+    html, body { margin:0; height:100%; background:#000; color:#ddd; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; }
+    #ui { position: fixed; left: 12px; top: 12px; background: rgba(0,0,0,0.55); padding: 10px 12px; border-radius: 12px; backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,0.08); max-width: 780px; z-index: 1000; max-height: 86vh; overflow: auto; }
+    #ui label { display:block; font-size:13px; margin:6px 0 2px; }
+    #ui .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .section { border-top: 1px dashed rgba(255,255,255,0.15); margin-top:8px; padding-top:8px; }
+    .hidden { display:none !important; }
+    .tag { font-size: 11px; padding: 2px 6px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; opacity:.9 }
+    #diag { font-size:12px; color:#ffd18a; white-space:pre-line; margin-top:6px; }
+    #testStatus{ font-size:12px; margin-top:6px; max-height:160px; overflow:auto; }
+    .webxr-button, .vr-button, .xr-button { position: fixed !important; right: 12px !important; bottom: 12px !important; z-index: 2000 !important; opacity: 1 !important; display: block !important; }
+    input[type="file"]::-webkit-file-upload-button{ cursor:pointer; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ui">
+    <div class="row" style="justify-content:space-between; align-items:center">
+      <strong>양안 분리 – 오브젝트 + 이미지(단일 폴더)</strong>
+      <span id="ambTag" class="tag">약시안(메탈릭): <strong>오른쪽</strong> · 우세안(FHD): <strong>왼쪽</strong></span>
+    </div>
+
+    <div class="row">
+      <label>표시 소스</label>
+      <select id="sourceMode" title="3D 오브젝트 또는 이미지 폴더 중 선택">
+        <option value="objects" selected>3D 오브젝트(헬릭스/스피어/링/큐브)</option>
+        <option value="images">이미지(단일 폴더)</option>
+      </select>
+      <button id="toggleAmb" title="약시안 좌/우 전환">약시안 좌/우 전환</button>
+      <button id="enter">VR 시작</button>
+      <button id="recenter">재배치</button>
+      <button id="runTests">자가 테스트</button>
+    </div>
+
+    <label>배경 패턴</label>
+    <div class="row">
+      <select id="bgMode">
+        <option value="sine" selected>사인</option>
+        <option value="checker">체커</option>
+        <option value="spiral">스파이럴</option>
+      </select>
+      <label style="margin-left:8px">색1</label>
+      <input id="bgColor1" type="color" value="#101010"/>
+      <label>색2</label>
+      <input id="bgColor2" type="color" value="#1b1b1b"/>
+    </div>
+
+
+  <div id="videosPanel" class="section hidden">
+    <div class="row"><strong>영상 업로드</strong></div>
+    <div class="row">
+      <input id="videoFiles" type="file" accept="video/*" multiple>
+      <button id="videoPlay">재생</button>
+      <button id="videoPause">일시정지</button>
+      <button id="videoNext">다음</button>
+      <span id="videoStatus" class="tag" style="margin-left:8px"></span>
+    </div>
+  </div>
+
+
+    <div id="objectsPanel" class="section">
+      <div class="row"><strong>왼/오 눈 형태·색</strong></div>
+      <div class="row">
+        <label>왼쪽</label>
+        <input id="leftColor" type="color" value="#ff4da6" />
+        <select id="leftShape">
+          <option value="helix" selected>헬릭스</option>
+          <option value="cube">큐브</option>
+          <option value="sphere">스피어</option>
+          <option value="ring">링</option>
+        </select>
+        <label style="margin-left:8px">오른쪽</label>
+        <input id="rightColor" type="color" value="#3ddcff" />
+        <select id="rightShape">
+          <option value="helix" selected>헬릭스</option>
+          <option value="cube">큐브</option>
+          <option value="sphere">스피어</option>
+          <option value="ring">링</option>
+        </select>
+      </div>
+      <label>헬릭스 두께 (tube r, m)</label>
+      <div class="row">
+        <input id="helixThickness" type="range" min="0.01" max="0.20" step="0.005" value="0.035"/>
+        <span id="helixThicknessVal">0.035</span>
+      </div>
+    </div>
+
+    <label>공통(양눈) 자극</label>
+    <div class="row">
+      <input id="bothColor" type="color" value="#888888" />
+      <select id="bothShape">
+        <option value="grid" selected>그리드(중앙 십자)</option>
+        <option value="floor">바닥 플레인</option>
+        <option value="none">없음</option>
+      </select>
+      <button id="clearBoth">제거</button>
+      <label style="margin-left:8px"><input type="checkbox" id="fusionToggle" checked> 중앙 십자 표시</label>
+    </div>
+
+    <div class="section">
+      <div class="row"><strong>선명도(HD/SD) & 샤이니(메탈) — 약시안=메탈릭 · 우세안=FHD</strong></div>
+      <div class="row">
+        <label>약시안 선명도(메탈 대비 가중)</label>
+        <input id="ambSharp" type="range" min="0" max="1" step="0.05" value="0.8">
+        <span id="ambSharpVal">0.80</span>
+        <label style="margin-left:8px">우세안 SD 강도(이미지는 FHD=0)</label>
+        <input id="domSD" type="range" min="0" max="1" step="0.05" value="0.0">
+        <span id="domSDVal">0.00</span>
+      </div>
+      <div class="row">
+        <label><input id="shinyAmb" type="checkbox" checked> (오브젝트 모드) 약시안 샤이니</label>
+        <label style="margin-left:8px">metalness</label>
+        <input id="shinyMetal" type="range" min="0" max="1" step="0.01" value="1.0"><span id="shinyMetalVal">1.00</span>
+        <label>roughness</label>
+        <input id="shinyRough" type="range" min="0" max="1" step="0.01" value="0.08"><span id="shinyRoughVal">0.08</span>
+        <label>clearcoat</label>
+        <input id="shinyCoat" type="range" min="0" max="1" step="0.01" value="0.9"><span id="shinyCoatVal">0.90</span>
+        <label>env</label>
+        <input id="shinyEnv" type="range" min="0" max="5" step="0.1" value="2.5"><span id="shinyEnvVal">2.5</span>
+        <label>emissive</label>
+        <input id="shinyEmi" type="range" min="0" max="0.6" step="0.02" value="0.12"><span id="shinyEmiVal">0.12</span>
+      </div>
+      <div class="row">
+        <label>렌더 스케일</label>
+        <input id="renderScale" type="range" min="1" max="2" step="0.05" value="1.6"><span id="renderScaleVal">1.60×</span>
+      </div>
+    
+    <div class="section">
+      <div class="row"><strong>FHD ↔ 메탈릭 교대 모드</strong> <span class="tag" id="altState" style="margin-left:8px">비활성</span> <span class="tag" id="altCountdown" style="margin-left:6px"></span></div>
+      <div class="row">
+        <label><input type="checkbox" id="enableAlternate"> 교대 모드 활성화</label>
+        <label style="margin-left:8px">유지 시간(초)</label>
+        <input id="alternateHold" type="range" min="1" max="20" step="0.5" value="3">
+        <span id="alternateHoldVal">3.0s</span>
+      </div>
+      <div class="row" style="font-size:12px; opacity:.85">
+        좌/우는 항상 반대로 적용됩니다. 예) 좌=메탈릭이면 우=FHD, 시간이 지나면 서로 바뀜.
+      </div>
+    </div>
+    <div class="section">
+      <div class="row"><strong>교대 모드 확장</strong></div>
+      <div class="row" style="gap:10px;align-items:center">
+        <label><input type="radio" name="altMode" id="altModeBoth" checked> 양안 반대 교대</label>
+        <label><input type="radio" name="altMode" id="altModeFixL"> 좌안 픽스 · 우안 교대</label>
+        <select id="fixLType" disabled>
+          <option value="metal">좌 픽스=메탈릭</option>
+          <option value="fhd">좌 픽스=FHD</option>
+        </select>
+        <label style="margin-left:8px"><input type="radio" name="altMode" id="altModeFixR"> 우안 픽스 · 좌안 교대</label>
+        <select id="fixRType" disabled>
+          <option value="metal">우 픽스=메탈릭</option>
+          <option value="fhd">우 픽스=FHD</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>교대 유지 시간(초)</label>
+        <input id="alternateHold" type="range" min="1" max="20" step="0.5" value="3">
+        <span id="alternateHoldVal">3.0s</span>
+      </div>
+    </div>
+    
+</div>
+
+    
+  <div class="section">
+    <div class="row"><strong>융합 보조(좌/우 정렬)</strong></div>
+    <div class="row">
+      <label>수평 보정(px)</label>
+      <input id="fuseH" type="range" min="-100" max="100" step="1" value="0">
+      <span id="fuseHVal">0</span>
+      <label style="margin-left:10px">수직 보정(px)</label>
+      <input id="fuseV" type="range" min="-100" max="100" step="1" value="0">
+      <span id="fuseVVal">0</span>
+      <label style="margin-left:10px"><input type="checkbox" id="fuseOpp" checked> 좌/우 반대로 적용</label>
+      <button id="fuseReset" style="margin-left:8px">리셋(0,0)</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="noniusOn"> 노니우스 보조선 표시</label>
+      <label style="margin-left:10px">중앙 표식 크기</label>
+      <input id="fusionDot" type="range" min="2" max="40" step="1" value="12">
+      <span id="fusionDotVal">12px</span>
+      <span style="font-size:12px;opacity:.85;margin-left:10px">단축키: J/L=수평, I/K=수직, 0=리셋</span>
+    </div>
+  </div>
+
+<div id="imagesPanel" class="section hidden">
+    <div class="row">
+      <strong>이미지 업로드</strong>
+      <input id="imageFiles" type="file" accept="image/*" multiple style="margin-left:10px">
+      <label style="margin-left:10px">폴더 업로드</label>
+      <input id="imageFolder" type="file" webkitdirectory directory multiple>
+      <span class="tag" id="imageStatus" style="margin-left:8px"></span>
+    </div>
+    
+    <div class="row">
+      <strong>이미지 슬라이드</strong>
+      <label style="margin-left:10px">유지 시간(초)</label>
+      <input id="imgDwell" type="range" min="1" max="10" step="0.5" value="3">
+      <span id="imgDwellVal">3.0s</span>
+      <label style="margin-left:10px"><input type="checkbox" id="imgRandom" checked> 랜덤 선택</label>
+      <label style="margin-left:10px"><input type="checkbox" id="imgAutoPlay"> 자동 재생</label>
+    </div>
+
+      <div class="row"><strong>이미지(단일 폴더) – 좌/우에 동일 이미지, 처리만 다르게</strong></div>
+      <div class="row">
+        <input id="folderAll" type="file" webkitdirectory multiple accept="image/*" />
+        <span id="imgCounts" style="opacity:.85"></span>
+      </div>
+      <div class="row">
+        <label>표시 시간(초)</label>
+        <input id="imgHold" type="range" min="1" max="15" step="0.5" value="4"><span id="imgHoldVal">4.0s</span>
+        <label style="margin-left:8px">크로스페이드(초)</label>
+        <input id="imgFade" type="range" min="0" max="3" step="0.1" value="0.6"><span id="imgFadeVal">0.6s</span>
+        <label style="margin-left:8px"><input id="imgShuffle" type="checkbox" checked> 랜덤</label>
+        <label style="margin-left:8px"><input id="imgLoop" type="checkbox" checked> 루프</label>
+      </div>
+      <div class="row">
+        <button id="imgStart">이미지 슬라이드 시작</button>
+        <button id="imgPause">일시정지</button>
+        <button id="imgNext">다음</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="row"><strong>템포랄 모듈레이션(깜빡임)</strong></div>
+      <div class="row">
+        <label><input type="checkbox" id="modL"> 왼눈 적용</label>
+        <label><input type="checkbox" id="modR" checked> 오른눈 적용</label>
+        <label>모드</label>
+        <select id="modMode">
+          <option value="blink">온/오프</option>
+          <option value="pulse" selected>명암+대비+색 펄스</option>
+        </select>
+        <label>주파수(Hz)</label>
+        <input id="modFreq" type="range" min="0" max="15" step="0.1" value="2">
+        <span id="modFreqVal">2.0 Hz</span>
+        <label>듀티(%)</label>
+        <input id="modDuty" type="range" min="5" max="95" step="1" value="50">
+        <span id="modDutyVal">50%</span>
+      </div>
+      <div class="row">
+        <label>펄스 강도</label>
+        <input id="pulseStrength" type="range" min="0.5" max="2.0" step="0.05" value="1.3">
+        <span id="pulseStrengthVal">1.30×</span>
+        <label style="margin-left:8px"><input type="checkbox" id="phaseLink"> 위상 모드(좌↔우 연동)</label>
+        <label>오프셋(°)</label>
+        <input id="phaseOffset" type="range" min="0" max="180" step="1" value="0" disabled>
+        <span id="phaseOffsetVal">0°</span>
+      </div>
+      <div class="row">
+        <label>개별 위상 L(°)</label>
+        <input id="phaseL" type="range" min="0" max="360" step="1" value="0">
+        <span id="phaseLVal">0°</span>
+        <label style="margin-left:8px">개별 위상 R(°)</label>
+        <input id="phaseR" type="range" min="0" max="360" step="1" value="0">
+        <span id="phaseRVal">0°</span>
+      </div>
+    </div>
+
+    <div id="testStatus"></div>
+    <div id="diag"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { VRButton } from 'three/addons/webxr/VRButton.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // ===== Utilities =====
+    const diag = document.getElementById('diag');
+    function d(msg){ diag.textContent += (diag.textContent?'\n':'')+msg; console.log('[DIAG]', msg); }
+    function safeDispose(obj){ if(!obj) return; obj.traverse?.(c=>{ if(c.isMesh){ c.geometry?.dispose?.(); const m=c.material; if(Array.isArray(m)) m.forEach(x=>x?.dispose?.()); else m?.dispose?.(); } }); }
+    function setGroupColor(obj,color){ if(!obj) return; const col=new THREE.Color(color); obj.traverse(c=>{ if(c.isMesh){ if(Array.isArray(c.material)) c.material.forEach(m=>m?.color?.set(col)); else m?.color?.set ? m.color.set(col) : (m.uniforms?.uTintColor?.value?.set?.(col)); } }); }
+    function setPerEyeLayers(){ const xrCam=renderer.xr.getCamera(camera); if(xrCam?.cameras?.length>=2){ const camL=xrCam.cameras[0], camR=xrCam.cameras[1]; camL.layers.enable(0); camL.layers.enable(1); camL.layers.disable(2); camR.layers.enable(0); camR.layers.enable(2); camR.layers.disable(1);} }
+    function updateAmbTag(){ ambTag.innerHTML = `약시안(메탈릭): <strong>${ambEye==='R'?'오른쪽':'왼쪽'}</strong> · 우세안(FHD): <strong>${ambEye==='R'?'왼쪽':'오른쪽'}</strong>`; }
+
+    // ===== Renderer / Scene =====
+    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.xr.enabled = true; document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.01, 50);
+    camera.position.set(0,1.4,1.5); camera.layers.enable(0); camera.layers.enable(1); camera.layers.enable(2);
+
+    // Lighting & Environment (objects mode)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromScene(new RoomEnvironment(renderer), 0.1).texture;
+    scene.environment = env;
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x111122, 0.7); scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.35); dir.position.set(2,2,1); scene.add(dir);
+
+    // Background
+    const bgGeom = new THREE.PlaneGeometry(20, 12);
+    const bgMat = new THREE.ShaderMaterial({
+      uniforms:{ uTime:{value:0}, uColor1:{value:new THREE.Color('#101010')}, uColor2:{value:new THREE.Color('#1b1b1b')}, uMode:{value:0} },
+      vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader:`uniform float uTime; uniform vec3 uColor1,uColor2; uniform int uMode; varying vec2 vUv; float checker(vec2 p){ vec2 c=floor(p); return mod(c.x+c.y,2.0);} void main(){ vec2 uv=vUv; float m=0.0; if(uMode==0){ float w1=0.5+0.5*sin((uv.y*7.0+uTime*0.4)+0.35*sin(uv.x*9.0+uTime*0.7)); float w2=0.5+0.5*sin((uv.x*5.0-uTime*0.5)+0.20*sin(uv.y*11.0-uTime*0.3)); m=clamp(0.35+0.65*(0.6*w1+0.4*w2),0.0,1.0);} else if(uMode==1){ vec2 p=uv*16.0+vec2(uTime*0.15,-uTime*0.12); m=checker(p);} else { vec2 p=(uv-0.5)*2.0; float r=length(p); float a=atan(p.y,p.x); m=0.5+0.5*sin(12.0*a+8.0*r-uTime*1.0);} vec3 col=mix(uColor1,uColor2,m); gl_FragColor=vec4(col,1.0);} `,
+      depthWrite:false
+    });
+    const bg = new THREE.Mesh(bgGeom, bgMat); bg.position.set(0,1.4,-3.0); bg.layers.set(0); scene.add(bg);
+
+    // Grid / both-eye cue
+    const grid = new THREE.GridHelper(8, 24, 0xffffff, 0x666666); grid.material.opacity=0.25; grid.material.transparent=true; grid.position.y=0; scene.add(grid);
+
+    // Groups
+    const leftGroup = new THREE.Group(); const rightGroup = new THREE.Group(); const bothGroup = new THREE.Group(); scene.add(leftGroup,rightGroup,bothGroup);
+
+    // ===== 3D Objects =====
+    class HelixCurve extends THREE.Curve { constructor(radius=0.18, pitch=0.28, turns=3.2){ super(); this.r=radius; this.p=pitch; this.t=turns; } getPoint(t){ const ang=this.t*6.28318530718*t; return new THREE.Vector3(this.r*Math.cos(ang),(t-0.5)*this.p*this.t,this.r*Math.sin(ang)); } }
+    let tubeRadius = 0.035;
+    function makeMaterial(color, shiny=false){
+      const c = new THREE.Color(color);
+      if(shiny){
+        return new THREE.MeshPhysicalMaterial({ color:c, metalness:1.0, roughness:0.08, clearcoat:0.9, clearcoatRoughness:0.15, envMapIntensity:2.5, emissive:c.clone().multiplyScalar(0.12) });
+      }
+      return new THREE.MeshStandardMaterial({ color:c, metalness:0.15, roughness:0.4, transparent:true, opacity:1.0 });
+    }
+    function makeMesh(shape, color, shiny=false){
+      if(shape==='helix'){
+        const curve=new HelixCurve(0.18,0.28,3.2);
+        const geo=new THREE.TubeGeometry(curve, 240, tubeRadius, 32, false);
+        const mat=makeMaterial(color, shiny);
+        return new THREE.Mesh(geo, mat);
+      }
+      const mat=makeMaterial(color, shiny);
+      let geo; if(shape==='cube') geo=new THREE.BoxGeometry(0.35,0.35,0.35); else if(shape==='sphere') geo=new THREE.SphereGeometry(0.26,32,24); else if(shape==='ring') geo=new THREE.TorusGeometry(0.30,0.08,20,120); else geo=new THREE.BoxGeometry(0.3,0.3,0.3);
+      return new THREE.Mesh(geo, mat);
+    }
+    let leftMesh = makeMesh('helix', 0xff4da6, false);
+    let rightMesh = makeMesh('helix', 0x3ddcff, true); // 기본: 오른쪽=약시안(메탈)
+    let bothMesh = null;
+    leftMesh.position.set(-0.42,1.45,-1.25); rightMesh.position.set(0.42,1.45,-1.25);
+    leftMesh.layers.set(1); rightMesh.layers.set(2); leftGroup.add(leftMesh); rightGroup.add(rightMesh);
+
+    function setBoth(shape, color){ if(bothMesh){ bothGroup.remove(bothMesh); safeDispose(bothMesh); bothMesh=null; } if(shape==='grid'){ const g=new THREE.Group(); const m=new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0.6 }); const bar1=new THREE.Mesh(new THREE.PlaneGeometry(0.02,0.30), m.clone()); const bar2=new THREE.Mesh(new THREE.PlaneGeometry(0.30,0.02), m.clone()); bar1.position.set(0,1.5,-1.2); bar2.position.set(0,1.5,-1.2); g.add(bar1,bar2); bothMesh=g; } else if(shape==='floor'){ const plane=new THREE.Mesh(new THREE.PlaneGeometry(8,8), new THREE.MeshStandardMaterial({ color, metalness:0, roughness:1, transparent:true, opacity:1 })); plane.rotation.x=-Math.PI/2; plane.position.y=0.001; bothMesh=plane; } if(bothMesh) bothGroup.add(bothMesh); }
+    setBoth('grid', '#888888');
+
+    // ===== Image Planes (same image both eyes, different processing) =====
+    // uMetal: 0=normal(FHD), 1=metallic(반짝/톤커브), uSat/uCon는 보정치
+    const imgFrag = `
+      uniform sampler2D uTex0; uniform sampler2D uTex1; uniform float uBlend; uniform float uOpacity; 
+      uniform float uSat; uniform float uCon; uniform float uMetal; uniform vec3 uTintColor; varying vec2 vUv; 
+      vec3 sat(vec3 c, float s){ float l=dot(c, vec3(0.2126,0.7152,0.0722)); return mix(vec3(l), c, s); }
+      vec3 toneMetal(vec3 c){
+        // 하이라이트를 살리고 미드톤을 압축 – 간단한 파워 커브
+        vec3 h = pow(c, vec3(0.7));
+        // 차가운 금속 틴트 살짝
+        vec3 cool = vec3(0.96, 0.98, 1.04);
+        // 의사 스펙큘러: 화면 중앙 기준 라디얼 셰이딩
+        float r = length(vUv - vec2(0.5));
+        float sheen = smoothstep(0.6, 0.2, r) * 0.12; // 중심 쪽 은은한 광택
+        return h * cool + sheen;
+      }
+      void main(){
+        vec4 a=texture2D(uTex0, vUv); vec4 b=texture2D(uTex1, vUv);
+        vec3 c=mix(a.rgb, b.rgb, clamp(uBlend,0.0,1.0));
+        // 대비/채도
+        c = (c-0.5)*uCon + 0.5; c = sat(c, uSat);
+        // 금속 톤
+        c = mix(c, toneMetal(c), clamp(uMetal,0.0,1.0));
+        // 색상 틴트(필요 시 1,1,1 유지)
+        c *= uTintColor;
+        gl_FragColor = vec4(clamp(c,0.0,1.0), uOpacity);
+      }
+    `;
+    const imgVert = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `;
+    function makeImagePlane(){
+      const geo = new THREE.PlaneGeometry(1.8, 1.0125); // 16:9 약간 크게
+      const mat = new THREE.ShaderMaterial({
+        uniforms:{ uTex0:{value:null}, uTex1:{value:null}, uBlend:{value:1}, uOpacity:{value:1}, uSat:{value:1}, uCon:{value:1}, uMetal:{value:0}, uTintColor:{value:new THREE.Color(1,1,1)} },
+        vertexShader: imgVert, fragmentShader: imgFrag, transparent:true
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      return mesh;
+    }
+    const imgLeft = makeImagePlane(); imgLeft.position.set(-0.42,1.45,-1.25); imgLeft.layers.set(1); leftGroup.add(imgLeft); imgLeft.visible=false;
+    const imgRight= makeImagePlane(); imgRight.position.set( 0.42,1.45,-1.25); imgRight.layers.set(2); rightGroup.add(imgRight); imgRight.visible=false;
+
+    function setImageVisibility(on){ imgLeft.visible=on; imgRight.visible=on; leftMesh.visible=!on; rightMesh.visible=!on; }
+
+    // ===== UI refs =====
+    const ambTag=document.getElementById('ambTag');
+    const sourceMode=document.getElementById('sourceMode');
+    const toggleAmb=document.getElementById('toggleAmb');
+    const leftColor=document.getElementById('leftColor'); const rightColor=document.getElementById('rightColor'); const bothColor=document.getElementById('bothColor');
+    const leftShape=document.getElementById('leftShape'); const rightShape=document.getElementById('rightShape'); const bothShape=document.getElementById('bothShape');
+    const fusionToggle=document.getElementById('fusionToggle');
+    const helixThickness=document.getElementById('helixThickness'); const helixThicknessVal=document.getElementById('helixThicknessVal');
+    const bgMode=document.getElementById('bgMode'); const bgColor1=document.getElementById('bgColor1'); const bgColor2=document.getElementById('bgColor2');
+    const renderScale=document.getElementById('renderScale'); const renderScaleVal=document.getElementById('renderScaleVal');
+    const ambSharpEl=document.getElementById('ambSharp'); const ambSharpVal=document.getElementById('ambSharpVal');
+    const domSDEl=document.getElementById('domSD'); const domSDVal=document.getElementById('domSDVal');
+    const shinyAmb=document.getElementById('shinyAmb');
+    const shinyMetal=document.getElementById('shinyMetal'); const shinyMetalVal=document.getElementById('shinyMetalVal');
+    const shinyRough=document.getElementById('shinyRough'); const shinyRoughVal=document.getElementById('shinyRoughVal');
+    const shinyCoat=document.getElementById('shinyCoat'); const shinyCoatVal=document.getElementById('shinyCoatVal');
+    const shinyEnv=document.getElementById('shinyEnv'); const shinyEnvVal=document.getElementById('shinyEnvVal');
+    const shinyEmi=document.getElementById('shinyEmi'); const shinyEmiVal=document.getElementById('shinyEmiVal');
+    const modL=document.getElementById('modL'); const modR=document.getElementById('modR'); const modMode=document.getElementById('modMode');
+    const modFreq=document.getElementById('modFreq'); const modFreqVal=document.getElementById('modFreqVal');
+    const modDuty=document.getElementById('modDuty'); const modDutyVal=document.getElementById('modDutyVal');
+    const pulseStrength=document.getElementById('pulseStrength'); const pulseStrengthVal=document.getElementById('pulseStrengthVal');
+    const phaseLink=document.getElementById('phaseLink'); const phaseOffset=document.getElementById('phaseOffset'); const phaseOffsetVal=document.getElementById('phaseOffsetVal');
+    const phaseL=document.getElementById('phaseL'); const phaseR=document.getElementById('phaseR'); const phaseLVal=document.getElementById('phaseLVal'); const phaseRVal=document.getElementById('phaseRVal');
+    const testStatus=document.getElementById('testStatus');
+    const altState = document.getElementById('altState');
+    const altCountdown = document.getElementById('altCountdown');
+    const enableAlternate = document.getElementById('enableAlternate');
+    const alternateHold = document.getElementById('alternateHold'); const alternateHoldVal = document.getElementById('alternateHoldVal');
+
+
+    // Images UI
+    const fuseH = document.getElementById('fuseH'); const fuseHVal = document.getElementById('fuseHVal');
+    const fuseV = document.getElementById('fuseV'); const fuseVVal = document.getElementById('fuseVVal');
+    const fuseOpp = document.getElementById('fuseOpp'); const fuseReset = document.getElementById('fuseReset');
+    const noniusOn = document.getElementById('noniusOn');
+    const fusionDot = document.getElementById('fusionDot'); const fusionDotVal = document.getElementById('fusionDotVal');
+
+    const imgDwell = document.getElementById('imgDwell'); const imgDwellVal = document.getElementById('imgDwellVal');
+    const imgRandom = document.getElementById('imgRandom'); const imgAutoPlay = document.getElementById('imgAutoPlay');
+
+    const videoFiles = document.getElementById('videoFiles');
+    const videoPlay = document.getElementById('videoPlay'); const videoPause = document.getElementById('videoPause'); const videoNext = document.getElementById('videoNext');
+    const videoStatus = document.getElementById('videoStatus');
+    const imageFiles = document.getElementById('imageFiles');
+    const imageFolder = document.getElementById('imageFolder');
+    const imageStatus = document.getElementById('imageStatus');
+
+    const altModeBoth = document.getElementById('altModeBoth');
+    const altModeFixL = document.getElementById('altModeFixL');
+    const altModeFixR = document.getElementById('altModeFixR');
+    const fixLType = document.getElementById('fixLType');
+    const fixRType = document.getElementById('fixRType');
+
+ (single folder)
+    const imagesPanel=document.getElementById('imagesPanel');
+    const objectsPanel=document.getElementById('objectsPanel');
+    const folderAll=document.getElementById('folderAll');
+    const imgHold=document.getElementById('imgHold'); const imgHoldVal=document.getElementById('imgHoldVal');
+    const imgFade=document.getElementById('imgFade'); const imgFadeVal=document.getElementById('imgFadeVal');
+    const imgShuffle=document.getElementById('imgShuffle'); const imgLoop=document.getElementById('imgLoop');
+    const imgStart=document.getElementById('imgStart'); const imgPause=document.getElementById('imgPause'); const imgNext=document.getElementById('imgNext');
+    const imgCounts=document.getElementById('imgCounts');
+
+    // ===== Amblyopic eye side (metallic) =====
+    let ambEye = 'R';
+    updateAmbTag();
+
+    // Apply shiny to a mesh
+    
+    // ===== Video support =====
+    function buildVideoMeshes(){
+      if(!videoEl) return;
+      const tex = new THREE.VideoTexture(videoEl);
+      const matL = imgLeft ? imgLeft.material.clone() : new THREE.MeshBasicMaterial({map:tex});
+      const matR = imgRight ? imgRight.material.clone() : new THREE.MeshBasicMaterial({map:tex});
+      matL.map = tex; matR.map = tex;
+      ensureFusionUniforms(matL); ensureFusionUniforms(matR);
+      vidLeft = new THREE.Mesh(new THREE.PlaneGeometry(1.6,0.9), matL);
+      vidRight = new THREE.Mesh(new THREE.PlaneGeometry(1.6,0.9), matR);
+      placeStereo(vidLeft, vidRight);
+      scene.add(vidLeft); scene.add(vidRight);
+      // Apply current alternation & fusion
+      if(alternateEnabled){ lastAltParity = -1; } else { updateAmbAssets(); }
+      applyFusionOffsets();
+      setFusionDotSize(Number(fusionDot.value));
+      noniusOn.dispatchEvent(new Event('change'));
+    }
+
+    function loadVideoFiles(files){
+      videoList = Array.from(files||[]);
+      videoIdx = -1;
+      nextVideo();
+    }
+
+    function nextVideo(){
+      if(videoList.length===0){ videoStatus.textContent='영상 없음'; return; }
+      videoIdx = (videoIdx+1) % videoList.length;
+      const f = videoList[videoIdx];
+      if(videoEl){ videoEl.pause(); }
+      videoEl = document.createElement('video');
+      videoEl.loop = false; videoEl.muted = true; videoEl.playsInline = true; videoEl.src = URL.createObjectURL(f);
+      videoEl.addEventListener('ended', ()=>{ videoStatus.textContent='끝'; });
+      videoEl.addEventListener('loadeddata', ()=>{
+        // remove old meshes
+        if(vidLeft){ scene.remove(vidLeft); vidLeft.geometry.dispose(); }
+        if(vidRight){ scene.remove(vidRight); vidRight.geometry.dispose(); }
+        buildVideoMeshes();
+        videoStatus.textContent = '로딩됨: '+f.name;
+      });
+    }
+
+    // ===== Alternation (FHD <-> Metallic, opposite per eye) =====
+    let alternateEnabled = false;
+    let alternateHoldSec = 3.0;
+    let lastAltParity = -1; // 0: L=Metal/R=FHD, 1: L=FHD/R=Metal
+
+    function setAlternateState(parity){
+    let altMode = 'both'; // 'both' | 'fixL' | 'fixR'
+    let fixLMetal = true; // if altMode=fixL: true=metallic fixed, false=FHD fixed
+    let fixRMetal = true; // if altMode=fixR
+
+    function computeEyeMetals(parity){
+      // returns {leftMetal, rightMetal}
+      if(altMode==='both'){
+        return { leftMetal: (parity===0), rightMetal: (parity!==0) };
+      } else if(altMode==='fixL'){
+        const rightMetal = (parity%2===0) ? (!fixLMetal) : (fixLMetal);
+        return { leftMetal: fixLMetal, rightMetal };
+      } else { // fixR
+        const leftMetal = (parity%2===0) ? (!fixRMetal) : (fixRMetal);
+        return { leftMetal, rightMetal: fixRMetal };
+      }
+    }
+    
+      const st = computeEyeMetals(parity); const leftMetal = st.leftMetal; const rightMetal = st.rightMetal;
+      if(sourceMode.value==='objects'){
+        applyShinyTo(leftMesh, leftColor.value, leftMetal);
+        applyShinyTo(rightMesh, rightColor.value, rightMetal);
+      } else { // images
+        setImgUniforms(imgLeft,  { metallic:leftMetal,  ambSharp:Number(ambSharpEl.value) });
+        setImgUniforms(imgRight, { metallic:rightMetal, ambSharp:Number(ambSharpEl.value) });
+        ensureFusionUniforms(imgLeft.material); ensureFusionUniforms(imgRight.material); imgLeft.material.needsUpdate = imgRight.material.needsUpdate = true;
+      }
+      altState.textContent = (leftMetal? '좌: 메탈릭' : '좌: FHD') + ' · ' + (rightMetal? '우: 메탈릭' : '우: FHD');
+    // ===== Fusion offsets & nonius =====
+    let fuseHX = 0, fuseVY = 0; // pixels
+    let imgDwellSec = 3.0, imgAuto = false, imgRand = true, imgTimerNextAt = 0;
+
+    function applyFusionOffsets(){
+      const w = renderer.domElement.width, h = renderer.domElement.height;
+      const ox = fuseHX / Math.max(1,w); const oy = fuseVY / Math.max(1,h);
+      if(sourceMode.value==='images'){
+        setImgUVOffset(imgLeft,  fuseOpp.checked ?  ox :  ox);
+        setImgUVOffset(imgRight, fuseOpp.checked ? -ox :  ox);
+        setImgUVOffsetY(imgLeft,  fuseOpp.checked ?  oy :  oy);
+        setImgUVOffsetY(imgRight, fuseOpp.checked ? -oy :  oy);
+      }
+      if(sourceMode.value==='videos' && vidLeft && vidRight){
+        setImgUVOffset(vidLeft,  fuseOpp.checked ?  ox :  ox);
+        setImgUVOffset(vidRight, fuseOpp.checked ? -ox :  ox);
+        setImgUVOffsetY(vidLeft,  fuseOpp.checked ?  oy :  oy);
+        setImgUVOffsetY(vidRight, fuseOpp.checked ? -oy :  oy);
+      }
+    }
+
+    function setImgUVOffset(mesh, x){ if(mesh && mesh.material && mesh.material.uniforms && mesh.material.uniforms.uOffset){ mesh.material.uniforms.uOffset.value.x = x; } }
+    function setImgUVOffsetY(mesh, y){ if(mesh && mesh.material && mesh.material.uniforms && mesh.material.uniforms.uOffset){ mesh.material.uniforms.uOffset.value.y = y; } }
+
+    function setFusionDotSize(px){
+      [imgLeft, imgRight, vidLeft, vidRight].forEach(m=>{ if(m && m.material && m.material.uniforms && m.material.uniforms.uDotSize){ m.material.uniforms.uDotSize.value = px; }});
+    }
+
+    }
+
+    function applyShinyTo(mesh, color, on){
+      const m = makeMaterial(color, on);
+      m.envMapIntensity = Number(shinyEnv.value);
+      if(m.isMeshPhysicalMaterial){
+        m.metalness = Number(shinyMetal.value);
+        m.roughness = Number(shinyRough.value);
+        m.clearcoat = Number(shinyCoat.value);
+        m.emissive = new THREE.Color(color).multiplyScalar(Number(shinyEmi.value));
+      }
+      const old = mesh.material; mesh.material = m; if(old && old!==m){ if(Array.isArray(old)) old.forEach(x=>x?.dispose?.()); else old?.dispose?.(); }
+    }
+
+    function rebuildSide(which){
+      const isLeft = (which==='L'); const shapeSel=isLeft?leftShape:rightShape; const colInput=isLeft?leftColor:rightColor; const group=isLeft?leftGroup:rightGroup; let mesh=isLeft?leftMesh:rightMesh;
+      const isAmb = (ambEye==='L') ? isLeft : !isLeft; const shiny = shinyAmb.checked && isAmb;
+      group.remove(mesh); safeDispose(mesh);
+      mesh = makeMesh(shapeSel.value, colInput.value, shiny);
+      mesh.position.copy(isLeft? new THREE.Vector3(-0.42,1.45,-1.25) : new THREE.Vector3(0.42,1.45,-1.25));
+      mesh.layers.set(isLeft?1:2); group.add(mesh);
+      if(isLeft) leftMesh=mesh; else rightMesh=mesh;
+      if(shiny) applyShinyTo(mesh, colInput.value, true);
+    }
+
+    // ===== Images (single sequence for both eyes) =====
+    const texLoader = new THREE.TextureLoader();
+    let imagesAll=[];
+    function filesToList(fileList){ return [...fileList].filter(f=>/\.(png|jpg|jpeg|gif|bmp|webp)$/i.test(f.name)); }
+    function updateCounts(){ imgCounts.textContent = `${imagesAll.length}장 로드됨`; }
+
+    folderAll.addEventListener('change', ()=>{ imagesAll = filesToList(folderAll.files); updateCounts(); slideshow.index=-1; });
+
+    function fileToURL(file){ return URL.createObjectURL(file); }
+    function loadTextureFromFile(file){ return new Promise(res=>{ const url=fileToURL(file); texLoader.load(url, tex=>{ res(tex); }); }); }
+
+    async function nextImageCommon(){ if(imagesAll.length===0) return null; if(imgShuffle.checked){ const i=Math.floor(Math.random()*imagesAll.length); return await loadTextureFromFile(imagesAll[i]); } slideshow.index++; if(slideshow.index>=imagesAll.length){ if(!imgLoop.checked){ return null; } slideshow.index=0; } return await loadTextureFromFile(imagesAll[slideshow.index]); }
+
+    function setImgUniforms(mesh, {metallic=false, ambSharp=0.8}){
+      const u=mesh.material.uniforms;
+      if(metallic){
+        u.uMetal.value = 1.0; // 금속 톤 활성화
+        u.uCon.value = 1.0 + ambSharp*0.4; // 약시안: 대비 강화
+        u.uSat.value = 1.0 + ambSharp*0.3; // 약시안: 채도 소폭 ↑
+      } else {
+        u.uMetal.value = 0.0; // FHD 자연색
+        u.uCon.value = 1.0;  // 가장 선명
+        u.uSat.value = 1.0;
+      }
+      u.uTintColor.value.set(1,1,1);
+    }
+
+    const slideshow = { running:false, t:0, hold:4.0, fade:0.6, index:-1 };
+
+    async function advanceBoth(immediate=false){
+      const tex = await nextImageCommon(); if(!tex) return;
+      for(const mesh of [imgLeft, imgRight]){
+        const u=mesh.material.uniforms;
+        if(immediate){ u.uTex0.value = tex; u.uTex1.value = tex; u.uBlend.value=1; }
+        else { u.uTex0.value = u.uTex1.value || tex; u.uTex1.value = tex; u.uBlend.value=0; }
+      }
+      // 좌/우 처리 분기: 약시안=메탈릭, 우세안=FHD
+      const ambIsLeft = (ambEye==='L');
+      setImgUniforms(ambIsLeft?imgLeft:imgRight, { metallic:true, ambSharp:Number(ambSharpEl.value) });
+      setImgUniforms(ambIsLeft?imgRight:imgLeft, { metallic:false });
+      imgLeft.material.needsUpdate=imgRight.material.needsUpdate=true;
+    }
+
+    function startSlides(){ if(imagesAll.length===0){ alert('먼저 폴더에서 이미지를 업로드하세요.'); return; } slideshow.running=true; slideshow.t=0; slideshow.index=-1; setImageVisibility(true); }
+    function pauseSlides(){ slideshow.running=false; }
+
+    imgStart.addEventListener('click', startSlides);
+    imgPause.addEventListener('click', pauseSlides);
+    imgNext.addEventListener('click', async ()=>{ await advanceBoth(true); });
+
+    imgHold.addEventListener('input', ()=>{ imgHoldVal.textContent=`${Number(imgHold.value).toFixed(1)}s`; slideshow.hold=Number(imgHold.value); });
+    imgFade.addEventListener('input', ()=>{ imgFadeVal.textContent=`${Number(imgFade.value).toFixed(1)}s`; slideshow.fade=Number(imgFade.value); });
+
+    // ===== Temporal modulation =====
+    function blinkValue(t,freq,duty,phaseDeg){ if(freq<=0) return 1; const phase=(phaseDeg||0)*Math.PI/180; const period=1/freq; const ph=((t+phase/(2*Math.PI*freq))%period+period)%period; return (ph<duty*period)?1:0; }
+    function pulseValue(t,freq,phaseDeg){ if(freq<=0) return 1; const phase=(phaseDeg||0)*Math.PI/180; const v=0.5+0.5*Math.sin(2*Math.PI*freq*t+phase); return 0.2+0.8*v; }
+    function applyPulse(mesh,v){ const s=Number(pulseStrength.value); if(mesh.material.uniforms){ mesh.material.uniforms.uOpacity.value=Math.min(1, 0.25+0.75*v*s*0.9); } else { mesh.material.opacity=Math.min(1, 0.25+0.75*v*s*0.9);} const baseCol=new THREE.Color(mesh===leftMesh?leftColor.value:rightColor.value); const gray=new THREE.Color(0.45,0.45,0.45); const amount=(v-0.5)*2; if(!mesh.material.uniforms){ if(amount>=0){ const boosted=baseCol.clone(); const k=0.6*s; boosted.r=Math.min(1, Math.pow(baseCol.r,0.8)+k*0.4); boosted.g=Math.min(1, Math.pow(baseCol.g,0.8)+k*0.4); boosted.b=Math.min(1, Math.pow(baseCol.b,0.8)+k*0.4); mesh.material.color.copy(baseCol.clone().lerp(boosted, Math.min(1, amount*(0.7+0.3*s)))); } else { const att=Math.min(1, (-amount)*(0.6+0.4*s)); mesh.material.color.copy(baseCol.clone().lerp(gray, att)); } mesh.material.needsUpdate=true; } }
+    function applyTemporal(mesh, enabled, mode, t, phaseDeg){ if(!mesh) return; if(!enabled){ if(mesh.material.uniforms) mesh.material.uniforms.uOpacity.value=1.0; else { mesh.material.opacity=1.0; mesh.material.color.set(mesh===leftMesh?leftColor.value:rightColor.value);} return; } if(mode==='blink'){ const v=blinkValue(t, Number(modFreq.value), Number(modDuty.value)/100, phaseDeg); if(mesh.material.uniforms) mesh.material.uniforms.uOpacity.value=(v>=0.5)?1:0; else mesh.visible=(v>=0.5); } else { const v=pulseValue(t, Number(modFreq.value), phaseDeg); applyPulse(mesh, v); } }
+
+    function applyPerEyeClarity(){
+      const dom3D = (ambEye==='R'? leftMesh : rightMesh);
+      if(dom3D && dom3D.material && !dom3D.material.uniforms){ const baseCol = new THREE.Color(ambEye==='R'?leftColor.value:rightColor.value); const gray=new THREE.Color(0.5,0.5,0.5); const domSD=Number(domSDEl.value); const c = baseCol.clone().lerp(gray, domSD*0.8); dom3D.material.color.copy(c); dom3D.material.opacity = 1.0 - domSD*0.2; dom3D.material.needsUpdate=true; }
+      // images는 셰이더에서 FHD/메탈릭 분기
+    }
+
+    // Amb toggle
+    function updateAmbAssets(){ if(alternateEnabled){ return; } updateAmbTag(); rebuildSide('L'); rebuildSide('R'); if(sourceMode.value==='images'){ // 재적용
+        const ambIsLeft = (ambEye==='L');
+        setImgUniforms(ambIsLeft?imgLeft:imgRight, { metallic:true, ambSharp:Number(ambSharpEl.value) });
+        setImgUniforms(ambIsLeft?imgRight:imgLeft, { metallic:false });
+      }
+    }
+    toggleAmb.addEventListener('click', ()=>{ ambEye = (ambEye==='R'?'L':'R'); updateAmbAssets(); });
+
+    // ===== Mode switching =====
+    
+    function ensureFusionUniforms(mat){
+      if(!mat || !mat.uniforms) return;
+      if(!mat.uniforms.uOffset){ mat.uniforms.uOffset = { value: new THREE.Vector2(0,0) }; }
+      if(!mat.uniforms.uDotSize){ mat.uniforms.uDotSize = { value: 12.0 }; }
+      if(!mat.uniforms.uNonius){ mat.uniforms.uNonius = { value: 0.0 }; }
+    }
+
+function setSourceMode(){ const v=sourceMode.value; if(v==='images'){ objectsPanel.classList.add('hidden'); imagesPanel.classList.remove('hidden'); setImageVisibility(true); 
+      if(alternateEnabled){ lastAltParity = -1; 
+      // panels
+      document.getElementById('imagesPanel').classList.toggle('hidden', sourceMode.value!=='images');
+      document.getElementById('videosPanel').classList.toggle('hidden', sourceMode.value!=='videos');
+      document.getElementById('objectsPanel').classList.toggle('hidden', sourceMode.value!=='objects');
+      // visibility
+      if(imgLeft){ imgLeft.visible = (sourceMode.value==='images'); }
+      if(imgRight){ imgRight.visible = (sourceMode.value==='images'); }
+      if(vidLeft){ vidLeft.visible = (sourceMode.value==='videos'); }
+      if(vidRight){ vidRight.visible = (sourceMode.value==='videos'); }
+      applyFusionOffsets();
+    } // force reapply on next frame
+    } else { imagesPanel.classList.add('hidden'); objectsPanel.classList.remove('hidden'); setImageVisibility(false); } }
+    sourceMode.addEventListener('change', setSourceMode);
+
+    // ===== Listeners =====
+    leftColor.addEventListener('input', ()=>{ if(leftMesh?.material && !leftMesh.material.uniforms) leftMesh.material.color.set(leftColor.value); if(ambEye==='L' && shinyAmb.checked) applyShinyTo(leftMesh,leftColor.value,true); });
+    rightColor.addEventListener('input', ()=>{ if(rightMesh?.material && !rightMesh.material.uniforms) rightMesh.material.color.set(rightColor.value); if(ambEye==='R' && shinyAmb.checked) applyShinyTo(rightMesh,rightColor.value,true); });
+    leftShape.addEventListener('change', ()=> rebuildSide('L'));
+    rightShape.addEventListener('change', ()=> rebuildSide('R'));
+
+    helixThickness.addEventListener('input', ()=>{ helixThicknessVal.textContent = Number(helixThickness.value).toFixed(3); });
+    helixThickness.addEventListener('change', ()=>{ tubeRadius=Number(helixThickness.value); rebuildSide('L'); rebuildSide('R'); });
+
+    bothColor.addEventListener('input', ()=>{ if(bothMesh) setGroupColor(bothMesh, bothColor.value); });
+    bothShape.addEventListener('change', ()=> setBoth(bothShape.value, bothColor.value));
+    document.getElementById('clearBoth').addEventListener('click', ()=>{ setBoth('none'); bothShape.value='none'; fusionToggle.checked=false; });
+    fusionToggle.addEventListener('change', ()=>{ if (fusionToggle.checked){ setBoth('grid', bothColor.value); bothShape.value='grid'; } else { setBoth('none'); bothShape.value='none'; } });
+
+    bgMode.addEventListener('change', ()=>{ bgMat.uniforms.uMode.value = (bgMode.value==='sine'?0:(bgMode.value==='checker'?1:2)); });
+    bgColor1.addEventListener('input', ()=>{ bgMat.uniforms.uColor1.value.set(bgColor1.value); });
+    bgColor2.addEventListener('input', ()=>{ bgMat.uniforms.uColor2.value.set(bgColor2.value); });
+
+    renderScale.addEventListener('input', ()=>{ const s=Number(renderScale.value); renderer.setPixelRatio(Math.min(2, s)); renderScaleVal.textContent = s.toFixed(2)+'×'; });
+
+    ambSharpEl.addEventListener('input', ()=>{ ambSharpVal.textContent=Number(ambSharpEl.value).toFixed(2); if(sourceMode.value==='images'){ const ambIsLeft=(ambEye==='L'); setImgUniforms(ambIsLeft?imgLeft:imgRight, { metallic:true, ambSharp:Number(ambSharpEl.value) }); }});
+    domSDEl.addEventListener('input', ()=>{ domSDVal.textContent=Number(domSDEl.value).toFixed(2); });
+
+    function shinyReadouts(){ shinyMetalVal.textContent=Number(shinyMetal.value).toFixed(2); shinyRoughVal.textContent=Number(shinyRough.value).toFixed(2); shinyCoatVal.textContent=Number(shinyCoat.value).toFixed(2); shinyEnvVal.textContent=Number(shinyEnv.value).toFixed(1); shinyEmiVal.textContent=Number(shinyEmi.value).toFixed(2); }
+    ;[shinyMetal,shinyRough,shinyCoat,shinyEnv,shinyEmi].forEach(el=>el.addEventListener('input', ()=>{ shinyReadouts();
+    // Alternation UI listeners
+    alternateHold.addEventListener('input', ()=>{
+      alternateHoldSec = Number(alternateHold.value);
+      alternateHoldVal.textContent = alternateHoldSec.toFixed(1)+'s';
+    // Fusion sliders
+    function updateFuse(){
+      fuseHVal.textContent = fuseH.value; fuseVVal.textContent = fuseV.value;
+      fuseHX = Number(fuseH.value); fuseVY = Number(fuseV.value);
+      applyFusionOffsets();
+    }
+    [fuseH,fuseV,fuseOpp].forEach(el=>el.addEventListener('input', updateFuse));
+    fuseReset.addEventListener('click', ()=>{ fuseH.value=0; fuseV.value=0; updateFuse(); });
+    window.addEventListener('keydown', (e)=>{
+      if(e.key==='0'){ fuseH.value=0; fuseV.value=0; updateFuse(); }
+      if(e.key==='j'||e.key==='J'){ fuseH.value = Number(fuseH.value)-1; updateFuse(); }
+      if(e.key==='l'||e.key==='L'){ fuseH.value = Number(fuseH.value)+1; updateFuse(); }
+      if(e.key==='i'||e.key==='I'){ fuseV.value = Number(fuseV.value)-1; updateFuse(); }
+      if(e.key==='k'||e.key==='K'){ fuseV.value = Number(fuseV.value)+1; updateFuse(); }
+    });
+
+    // Fusion dot size & nonius
+    fusionDot.addEventListener('input', ()=>{ fusionDotVal.textContent = fusionDot.value+'px'; setFusionDotSize(Number(fusionDot.value)); });
+    
+    // Video UI
+    videoFiles.addEventListener('change', (e)=> loadVideoFiles(e.target.files));
+    videoPlay.addEventListener('click', ()=>{ if(videoEl){ videoEl.play(); videoStatus.textContent='재생 중'; }});
+    videoPause.addEventListener('click', ()=>{ if(videoEl){ videoEl.pause(); videoStatus.textContent='일시정지'; }});
+    videoNext.addEventListener('click', ()=>{ nextVideo(); });
+
+    
+    function addImagesFallback(fileList){
+      try{
+        const arr = Array.from(fileList||[]).filter(f=> f.type.startsWith('image/'));
+        if(arr.length===0){ imageStatus.textContent='이미지 없음'; return; }
+        // If global loader exists, use it
+        if(typeof loadImages==='function'){ loadImages(arr); imageStatus.textContent=arr.length+'장 로드'; return; }
+        if(typeof loadImageFiles==='function'){ loadImageFiles(arr); imageStatus.textContent=arr.length+'장 로드'; return; }
+        // Fallback: create object URLs and use setImageIndex if present
+        window.images = arr.map(f=> ({ name:f.name, url:URL.createObjectURL(f) }));
+        if(typeof rebuildImages==='function'){ rebuildImages(); }
+        if(typeof setImageIndex==='function'){ setImageIndex(0); }
+        imageStatus.textContent = arr.length+'장 로드(간이)';
+      }catch(e){ imageStatus.textContent='로딩 오류'; console.error(e); }
+    }
+    if(imageFiles){ imageFiles.addEventListener('change', (e)=> addImagesFallback(e.target.files)); }
+    if(imageFolder){ imageFolder.addEventListener('change', (e)=> addImagesFallback(e.target.files)); }
+
+    noniusOn.addEventListener('change', ()=>{
+      [imgLeft,imgRight,vidLeft,vidRight].forEach(m=>{ if(m && m.material && m.material.uniforms && m.material.uniforms.uNonius){ m.material.uniforms.uNonius.value = noniusOn.checked?1:0; }});
+    });
+
+    // Image slideshow dwell/random/autoplay
+    imgDwell.addEventListener('input', ()=>{ imgDwellSec = Number(imgDwell.value); imgDwellVal.textContent = imgDwellSec.toFixed(1)+'s'; if(imgAuto){ imgTimerNextAt = performance.now()/1000 + imgDwellSec; }});
+    imgRandom.addEventListener('change', ()=>{ imgRand = imgRandom.checked; });
+    imgAutoPlay.addEventListener('change', ()=>{
+      imgAuto = imgAutoPlay.checked;
+      imgTimerNextAt = performance.now()/1000 + imgDwellSec;
+    });
+
+    updateFuse();
+    setFusionDotSize(Number(fusionDot.value));
+
+    // Alternation mode selectors
+    function syncAltSelectors(){
+      fixLType.disabled = !altModeFixL.checked;
+      fixRType.disabled = !altModeFixR.checked;
+      if(altModeBoth.checked) altMode='both';
+      else if(altModeFixL.checked) altMode='fixL';
+      else if(altModeFixR.checked) altMode='fixR';
+      if(alternateEnabled){ lastAltParity = -1; }
+    }
+    [altModeBoth,altModeFixL,altModeFixR].forEach(el=> el.addEventListener('change', syncAltSelectors));
+    fixLType.addEventListener('change', ()=>{ fixLMetal = (fixLType.value==='metal'); if(alternateEnabled){ lastAltParity=-1; }});
+    fixRType.addEventListener('change', ()=>{ fixRMetal = (fixRType.value==='metal'); if(alternateEnabled){ lastAltParity=-1; }});
+    syncAltSelectors();
+
+
+    });
+    enableAlternate.addEventListener('change', ()=>{
+      alternateEnabled = enableAlternate.checked;
+      if(alternateEnabled){
+        ambTag.style.display = 'none'; // hide old label
+        lastAltParity = -1; // force update
+      } else {
+        ambTag.style.display = ''; // show again
+        altState.textContent = '비활성';
+        altCountdown.textContent = '';
+        // restore current ambEye mapping
+        updateAmbAssets();
+      }
+    });
+ if(sourceMode.value==='objects'){ if(ambEye==='L') applyShinyTo(leftMesh,leftColor.value,shinyAmb.checked); else applyShinyTo(rightMesh,rightColor.value,shinyAmb.checked); } }));
+    shinyAmb.addEventListener('change', ()=>{ if(sourceMode.value==='objects'){ rebuildSide('L'); rebuildSide('R'); } });
+    shinyReadouts();
+    // Alternation UI listeners
+    alternateHold.addEventListener('input', ()=>{
+      alternateHoldSec = Number(alternateHold.value);
+      alternateHoldVal.textContent = alternateHoldSec.toFixed(1)+'s';
+    // Fusion sliders
+    function updateFuse(){
+      fuseHVal.textContent = fuseH.value; fuseVVal.textContent = fuseV.value;
+      fuseHX = Number(fuseH.value); fuseVY = Number(fuseV.value);
+      applyFusionOffsets();
+    }
+    [fuseH,fuseV,fuseOpp].forEach(el=>el.addEventListener('input', updateFuse));
+    fuseReset.addEventListener('click', ()=>{ fuseH.value=0; fuseV.value=0; updateFuse(); });
+    window.addEventListener('keydown', (e)=>{
+      if(e.key==='0'){ fuseH.value=0; fuseV.value=0; updateFuse(); }
+      if(e.key==='j'||e.key==='J'){ fuseH.value = Number(fuseH.value)-1; updateFuse(); }
+      if(e.key==='l'||e.key==='L'){ fuseH.value = Number(fuseH.value)+1; updateFuse(); }
+      if(e.key==='i'||e.key==='I'){ fuseV.value = Number(fuseV.value)-1; updateFuse(); }
+      if(e.key==='k'||e.key==='K'){ fuseV.value = Number(fuseV.value)+1; updateFuse(); }
+    });
+
+    // Fusion dot size & nonius
+    fusionDot.addEventListener('input', ()=>{ fusionDotVal.textContent = fusionDot.value+'px'; setFusionDotSize(Number(fusionDot.value)); });
+    
+    // Video UI
+    videoFiles.addEventListener('change', (e)=> loadVideoFiles(e.target.files));
+    videoPlay.addEventListener('click', ()=>{ if(videoEl){ videoEl.play(); videoStatus.textContent='재생 중'; }});
+    videoPause.addEventListener('click', ()=>{ if(videoEl){ videoEl.pause(); videoStatus.textContent='일시정지'; }});
+    videoNext.addEventListener('click', ()=>{ nextVideo(); });
+
+    
+    function addImagesFallback(fileList){
+      try{
+        const arr = Array.from(fileList||[]).filter(f=> f.type.startsWith('image/'));
+        if(arr.length===0){ imageStatus.textContent='이미지 없음'; return; }
+        // If global loader exists, use it
+        if(typeof loadImages==='function'){ loadImages(arr); imageStatus.textContent=arr.length+'장 로드'; return; }
+        if(typeof loadImageFiles==='function'){ loadImageFiles(arr); imageStatus.textContent=arr.length+'장 로드'; return; }
+        // Fallback: create object URLs and use setImageIndex if present
+        window.images = arr.map(f=> ({ name:f.name, url:URL.createObjectURL(f) }));
+        if(typeof rebuildImages==='function'){ rebuildImages(); }
+        if(typeof setImageIndex==='function'){ setImageIndex(0); }
+        imageStatus.textContent = arr.length+'장 로드(간이)';
+      }catch(e){ imageStatus.textContent='로딩 오류'; console.error(e); }
+    }
+    if(imageFiles){ imageFiles.addEventListener('change', (e)=> addImagesFallback(e.target.files)); }
+    if(imageFolder){ imageFolder.addEventListener('change', (e)=> addImagesFallback(e.target.files)); }
+
+    noniusOn.addEventListener('change', ()=>{
+      [imgLeft,imgRight,vidLeft,vidRight].forEach(m=>{ if(m && m.material && m.material.uniforms && m.material.uniforms.uNonius){ m.material.uniforms.uNonius.value = noniusOn.checked?1:0; }});
+    });
+
+    // Image slideshow dwell/random/autoplay
+    imgDwell.addEventListener('input', ()=>{ imgDwellSec = Number(imgDwell.value); imgDwellVal.textContent = imgDwellSec.toFixed(1)+'s'; if(imgAuto){ imgTimerNextAt = performance.now()/1000 + imgDwellSec; }});
+    imgRandom.addEventListener('change', ()=>{ imgRand = imgRandom.checked; });
+    imgAutoPlay.addEventListener('change', ()=>{
+      imgAuto = imgAutoPlay.checked;
+      imgTimerNextAt = performance.now()/1000 + imgDwellSec;
+    });
+
+    updateFuse();
+    setFusionDotSize(Number(fusionDot.value));
+
+    // Alternation mode selectors
+    function syncAltSelectors(){
+      fixLType.disabled = !altModeFixL.checked;
+      fixRType.disabled = !altModeFixR.checked;
+      if(altModeBoth.checked) altMode='both';
+      else if(altModeFixL.checked) altMode='fixL';
+      else if(altModeFixR.checked) altMode='fixR';
+      if(alternateEnabled){ lastAltParity = -1; }
+    }
+    [altModeBoth,altModeFixL,altModeFixR].forEach(el=> el.addEventListener('change', syncAltSelectors));
+    fixLType.addEventListener('change', ()=>{ fixLMetal = (fixLType.value==='metal'); if(alternateEnabled){ lastAltParity=-1; }});
+    fixRType.addEventListener('change', ()=>{ fixRMetal = (fixRType.value==='metal'); if(alternateEnabled){ lastAltParity=-1; }});
+    syncAltSelectors();
+
+
+    });
+    enableAlternate.addEventListener('change', ()=>{
+      alternateEnabled = enableAlternate.checked;
+      if(alternateEnabled){
+        ambTag.style.display = 'none'; // hide old label
+        lastAltParity = -1; // force update
+      } else {
+        ambTag.style.display = ''; // show again
+        altState.textContent = '비활성';
+        altCountdown.textContent = '';
+        // restore current ambEye mapping
+        updateAmbAssets();
+      }
+    });
+
+
+    // ===== Animation loop =====
+    renderer.setAnimationLoop(async (tMs)=>{
+      // --- Alternation handling ---
+      if(alternateEnabled){
+        const tAlt = (tMs||0)/1000;
+        const parity = Math.floor((tAlt / Math.max(0.25, alternateHoldSec))) % 2;
+        const remain = Math.max(0, (alternateHoldSec - (tAlt % alternateHoldSec)));
+        altCountdown.textContent = remain.toFixed(1)+'s';
+        
+      // --- Image slideshow ---
+      if(imgAuto && sourceMode.value==='images' && images.length>1){
+        const now = (tMs||0)/1000;
+        if(imgTimerNextAt===0){ imgTimerNextAt = now + imgDwellSec; }
+        if(now >= imgTimerNextAt){
+          const nextIdx = imgRand ? Math.floor(Math.random()*images.length) : ((currentImageIndex||0)+1)%images.length;
+          setImageIndex(nextIdx);
+          imgTimerNextAt = now + imgDwellSec;
+        }
+      }
+
+      if(parity !== lastAltParity){
+          setAlternateState(parity);
+          lastAltParity = parity;
+        }
+      }
+
+      const t=(tMs||0)/1000; bgMat.uniforms.uTime.value=t; if(sourceMode.value==='objects'){ leftMesh.rotation.y += 0.015; rightMesh.rotation.y -= 0.012; }
+      let lPhase=Number(phaseL.value), rPhase=Number(phaseR.value); if(phaseLink.checked){ rPhase=(lPhase+Number(phaseOffset.value))%360; }
+
+      if(sourceMode.value==='objects'){
+        applyTemporal(leftMesh,  modL.checked, modMode.value, t, lPhase);
+        applyTemporal(rightMesh, modR.checked, modMode.value, t, rPhase);
+      } else {
+        if(slideshow.running){
+          if(!imgLeft.material.uniforms.uTex1.value || !imgRight.material.uniforms.uTex1.value){ await advanceBoth(true); }
+          slideshow.t += (1/90); // approx 90Hz 기준
+          const h=slideshow.hold, f=slideshow.fade; const cycle = h + f; const tt = slideshow.t % cycle;
+          if(tt < h){ imgLeft.material.uniforms.uBlend.value=1.0; imgRight.material.uniforms.uBlend.value=1.0; }
+          else { const p=(tt-h)/Math.max(0.001,f); const q=1.0-p; imgLeft.material.uniforms.uBlend.value=q; imgRight.material.uniforms.uBlend.value=q; if(p>=1.0-1e-3){ await advanceBoth(false); slideshow.t=0; } }
+        }
+        // temporal opacity on images
+        applyTemporal(imgLeft,  modL.checked, modMode.value, t, lPhase);
+        applyTemporal(imgRight, modR.checked, modMode.value, t, rPhase);
+      }
+
+      applyPerEyeClarity();
+      setPerEyeLayers();
+      renderer.render(scene,camera);
+    });
+
+    // WebXR Button
+    (async()=>{ try{ const btn=VRButton.createButton(renderer); btn.style.position='fixed'; btn.style.right='12px'; btn.style.bottom='12px'; btn.style.zIndex='2000'; document.body.appendChild(btn); d('VRButton 준비 완료'); } catch(e){ d('VRButton 생성 실패: '+(e?.message||e)); } })();
+    document.getElementById('enter').addEventListener('click', ()=>{ const btn=document.querySelector('button.webxr-button, .webxr-button, .vr-button, .xr-button'); btn?.click?.(); });
+    document.getElementById('recenter').addEventListener('click', ()=>{ camera.position.set(0,1.4,1.5); camera.lookAt(0,1.4,-1.2); });
+    window.addEventListener('resize', ()=>{ camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+    // UI readouts
+    modFreq.addEventListener('input', ()=>{ modFreqVal.textContent = `${Number(modFreq.value).toFixed(1)} Hz`; });
+    modDuty.addEventListener('input', ()=>{ modDutyVal.textContent = `${modDuty.value}%`; });
+    pulseStrength.addEventListener('input', ()=>{ pulseStrengthVal.textContent = `${Number(pulseStrength.value).toFixed(2)}×`; });
+    phaseOffset.addEventListener('input', ()=>{ phaseOffsetVal.textContent = `${phaseOffset.value}°`; });
+    phaseL.addEventListener('input', ()=>{ phaseLVal.textContent = `${phaseL.value}°`; });
+    phaseR.addEventListener('input', ()=>{ phaseRVal.textContent = `${phaseR.value}°`; });
+    phaseLink.addEventListener('change', ()=>{ phaseOffset.disabled=!phaseLink.checked; phaseR.disabled=!!phaseLink.checked; });
+
+    // Ensure initial panel state
+    function initPanels(){ setSourceMode(); }
+
+    // ===== Self tests =====
+    function logStatus(msg, ok=true){ const el=document.createElement('div'); el.textContent=(ok?'✅ ':'❌ ')+msg; el.style.color=ok?'#9fdf9f':'#ff9f9f'; testStatus.appendChild(el); (ok?console.log:console.error)('[TEST]', msg); }
+    async function runSelfTests(){ testStatus.textContent=''; try{
+      if(!(window && THREE)) throw new Error('THREE 모듈 미로드');
+      if(!VRButton) throw new Error('VRButton 미로드 실패');
+      if(!RoomEnvironment) throw new Error('RoomEnvironment 미로드 실패');
+      logStatus('모듈 로드 OK');
+      const must = [ambSharpEl, domSDEl, leftColor, rightColor, leftShape, rightShape, bothShape, fusionToggle, modFreq, modDuty, phaseL, phaseR, sourceMode, folderAll];
+      if(must.some(x=>!x)) throw new Error('필수 DOM 참조 누락');
+      logStatus('DOM 참조 OK');
+      setBoth('grid', '#888'); setBoth('floor', '#555'); setBoth('none'); setBoth('grid', '#888');
+      logStatus('setBoth 전이 OK');
+      ['cube','sphere','ring','helix'].forEach(s=>{ leftShape.value=s; leftShape.dispatchEvent(new Event('change')); rightShape.value=s; rightShape.dispatchEvent(new Event('change')); });
+      logStatus('오브젝트 리빌드/디스포즈 OK');
+      sourceMode.value='images'; sourceMode.dispatchEvent(new Event('change'));
+      const c=document.createElement('canvas'); c.width=c.height=1; const cx=c.getContext('2d'); cx.fillStyle='#0ff'; cx.fillRect(0,0,1,1); const url=c.toDataURL(); await new Promise(res=>texLoader.load(url, t=>{ imgLeft.material.uniforms.uTex0.value=t; imgLeft.material.uniforms.uTex1.value=t; imgRight.material.uniforms.uTex0.value=t; imgRight.material.uniforms.uTex1.value=t; res(); }));
+      imgLeft.material.uniforms.uBlend.value=1; imgRight.material.uniforms.uBlend.value=1; setImageVisibility(true);
+      logStatus('이미지 셰이더 바인딩 OK');
+      logStatus('모든 내장 테스트 통과');
+    }catch(e){ logStatus('테스트 예외: '+(e?.message||e), false); }
+    }
+    document.getElementById('runTests').addEventListener('click', runSelfTests);
+
+    function init(){ camera.lookAt(0,1.4,-1.2); initPanels(); altState.textContent='비활성'; altCountdown.textContent=''; d('초기화: 교대 모드 + 융합 보조 + 이미지 슬라이드 + 영상 업로드.'); setFusionDotSize(Number(fusionDot.value)); }
+    init();
+  </script>
+</body>
+</html>
